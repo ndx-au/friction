@@ -56,3 +56,5 @@ python3 ndx/bridge/check.py "$FRICTION_BINARY"
 ```
 
 On Linux use `xvfb-run -a python3 ndx/bridge/check.py "$FRICTION_BINARY"` for a separate display. On macOS pass the bundle's executable. Use Python 3.9 or later. The check launches multiple native processes, compares every pixel of the three qualification renders and validates the loaded document twice. It also checks oversize and version refusals, duplicate handles, revision-bound pagination, conflicting operation IDs and manual intervention. Timing output covers individual local client calls. The simulated designer gesture invokes the editor's own movement command in the instrumented process. The test does not establish user-driven GUI or production HTTP qualification.
+
+Run `python3 ndx/bridge/frame_controls.py "$FRICTION_BINARY"` on the same instrumented binary to test pre-edit frame substitution and explicit refusal of cancellation requests.
