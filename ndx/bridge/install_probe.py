@@ -85,7 +85,7 @@ def install(main):
                 c->addBoxToSelection(c->getContainedBoxes().first());
                 document.actionFinished();
             }
-            if (QFile::remove("finish")) app.exit(0);
+            if (QFile::remove("finish")) { w.clearAll(); app.exit(0); }
         });
         timer->start(50);
     });''')
