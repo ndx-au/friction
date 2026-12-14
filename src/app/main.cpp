@@ -20,6 +20,7 @@
 */
 
 #include "GUI/mainwindow.h"
+#include "editorbridge.h"
 
 #include <iostream>
 #include <QApplication>
@@ -400,6 +401,9 @@ int main(int argc, char *argv[])
     w.show();
 
     splash.finish(&w);
+#ifdef Q_OS_UNIX
+    startEditorBridge(document, w);
+#endif
 
     try {
         return app.exec();

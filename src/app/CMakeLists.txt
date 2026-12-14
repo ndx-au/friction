@@ -271,6 +271,12 @@ add_executable(
     ${WINDOWS_RESOURCE_FILE}
 )
 
+if(UNIX)
+    find_package(Qt5 5.15.13 COMPONENTS Network REQUIRED)
+    target_sources(${PROJECT_NAME} PRIVATE editorbridge.cpp)
+    target_link_libraries(${PROJECT_NAME} PRIVATE Qt5::Network)
+endif()
+
 if(APPLE)
     set_target_properties(${PROJECT_NAME} PROPERTIES MACOSX_BUNDLE TRUE)
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD

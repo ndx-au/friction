@@ -183,6 +183,8 @@ void MainWindow::saveToFile(const QString &path,
 
         writeStream.writeFutureTable();
         FileFooter::sWrite(writeStream);
+        if (!file.flush() || file.error() != QFileDevice::NoError)
+            RuntimeThrow("Failed to flush native document.");
     } catch(...) {
         file.close();
         RuntimeThrow("Error while writing to file " + path);
