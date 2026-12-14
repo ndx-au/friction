@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Exercise only this process's windows on a private virtual display.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+build=$(realpath "${1:?usage: roundtrip BUILD_DIR NEW_REPORT_DIR}")
+report=$(realpath -m "${2:?fresh report directory required}")
+mkdir -m 700 "$report"
+cd "$report"
+file "$build/stage/bin/friction" | grep 'ELF 64-bit .*x86-64'
+mkdir -p .config/friction .cache .local/share Documents
+mkdir -m 700 runtime
+cat >.config/friction/friction.conf <<'CONF'
+[settings]
+firstRun=false
+[scene]
+DefaultWidth=1280
+DefaultHeight=720
+DefaultFps=30
+DefaultMin=0
+DefaultMax=59
+CONF
+env -i PATH="$PATH" HOME="$report" XDG_RUNTIME_DIR="$report/runtime" \
+    XDG_CONFIG_HOME="$report/.config" XDG_DATA_HOME="$report/.local/share" \
+    XDG_CACHE_HOME="$report/.cache" LANG=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1 \
+    QT_QPA_PLATFORM=xcb BUILD="$build" \
+    xvfb-run -a -s '-screen 0 1600x900x24' bash -eu <<'GUI'
+export LD_LIBRARY_PATH="$BUILD/stage/lib:$BUILD/friction/lib"
+export QT_PLUGIN_PATH="$BUILD/friction/plugins"
+pid=
+trap 'if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi' EXIT
+focus() {
+    for i in {1..150}; do
+        kill -0 "$pid"
+        for wid in $(xdotool search --onlyvisible --pid "$pid"); do
+            if [[ $(xdotool getwindowname "$wid") == "$1"* ]]; then
+                xdotool windowfocus --sync "$wid"
+                sleep .3
+                return
+            fi
+        done
+        sleep .1
+    done
+    echo "Expected Friction window: $1" >&2
+    exit 1
+}
+for action in create reopen verify; do
+    args=()
+    case $action in
+        create) target=fixture ;;
+        reopen) args=("$HOME/fixture.friction"); target=copy ;;
+        verify) args=("$HOME/copy.friction"); target=verified ;;
+    esac
+    "$BUILD/stage/bin/friction" "${args[@]}" >"$action.log" 2>&1 &
+    pid=$!
+    if [[ "$action" == create ]]; then
+        focus Untitled
+        xdotool key ctrl+n
+        focus 'Scene Properties'
+        xdotool key Return
+        sleep .6
+        focus Untitled
+        xdotool key ctrl+s
+    else
+        focus "$(basename "${args[0]}" .friction)"
+        xdotool key ctrl+shift+s
+    fi
+    focus 'Save File'
+    xdotool key ctrl+a
+    xdotool type --delay 8 "$HOME/$target.friction"
+    xdotool key Return
+    focus "$target"
+    test -s "$target.friction"
+    xdotool key ctrl+q
+    for i in {1..600}; do
+        if ! kill -0 "$pid" 2>/dev/null; then break; fi
+        sleep .1
+    done
+    if kill -0 "$pid" 2>/dev/null; then echo 'Close failed' >&2; exit 1; fi
+    wait "$pid"
+    pid=
+done
+GUI
+head -1 create.log | tee version.txt
+grep -F "Friction $(cat "$build/version.txt")-" version.txt
+python3 "$here/scene_check.py" fixture.friction copy.friction verified.friction
