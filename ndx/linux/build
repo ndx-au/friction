@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Native Linux qualification build. The stock editor and /opt stay untouched.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+source_dir=$(cd "${1:?usage: build SOURCE NEW_BUILD_DIR [--check]}" && pwd)
+out=$(realpath -m "${2:?pass a fresh output directory}")
+[[ $(uname -sm) == "Linux x86_64" ]] || { echo 'Linux x86_64 required' >&2; exit 1; }
+[[ "$out/" != "$source_dir/"* && "$out" =~ ^/[a-zA-Z0-9._/-]+$ ]] ||
+    { echo 'use a simple output path outside the source tree' >&2; exit 1; }
+cd "$source_dir"
+[[ $(git rev-parse --show-toplevel) == "$source_dir" ]]
+while read -r sha submodule; do
+    if [[ $(git rev-parse "HEAD:$submodule") != "$sha" ||
+          $(git -C "$submodule" rev-parse HEAD) != "$sha" ]]; then
+        echo "submodule mismatch: $submodule (expected $sha)" >&2
+        exit 1
+    fi
+done < "$here/pins"
+[[ -z $(git status --porcelain --ignore-submodules=none) ]] ||
+    { echo 'clean checkout required' >&2; exit 1; }
+commit=$(git rev-parse HEAD)
+echo "verified source $commit and submodules"
+if [[ ${3:-} == --check ]]; then exit 0; fi
+mkdir "$out"
+cd "$out"
+archive=friction-sdk-1.0.0r15-linux-x86_64.tar.xz
+digest=139613a2a9edf7a3945eb8e1611cfc282197910f947c03f86dfd4afe87a22c64
+if [[ -n ${NDX_SDK_ARCHIVE:-} ]]; then
+    cp "$NDX_SDK_ARCHIVE" "$archive"
+else
+    curl --fail --location --retry 3 --output "$archive" \
+        "https://github.com/friction2d/friction-sdk/releases/download/v1.0.0/$archive"
+fi
+echo "$digest  $archive" | sha256sum --check
+tar xf "$archive"
+SDK=$out/friction
+# Relocate upstream CI paths in this build's private metadata.
+sed -i "s|/opt/friction|$SDK|g" "$SDK"/lib/pkgconfig/*.pc
+export PATH="$SDK/bin:$PATH" LD_LIBRARY_PATH="$SDK/lib"
+export PKG_CONFIG_PATH="$SDK/lib/pkgconfig"
+export CPLUS_INCLUDE_PATH="$SDK/include" C_INCLUDE_PATH="$SDK/include" LIBRARY_PATH="$SDK/lib"
+[[ $(qmake -query QT_VERSION) == 5.15.19 && $(ninja --version) == 1.11.1 ]]
+[[ $(ffmpeg -version) == 'ffmpeg version 4.2.11-friction '* ]]
+{
+    echo "$commit"
+    cat "$here/pins"
+    sha256sum "$archive"
+    uname -sm
+    clang++ --version
+    cmake --version
+    qmake -query QT_VERSION
+    ninja --version
+    ffmpeg -version
+    pkg-config --modversion libavcodec libavformat libunwind
+} > manifest.txt
+cmake -G Ninja \
+    -DCMAKE_INSTALL_PREFIX="$out/stage" -DCMAKE_PREFIX_PATH="$SDK" \
+    -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_FLAGS_RELEASE='-O0 -DNDEBUG' \
+    -DLINUX_DEPLOY=ON -DFRICTION_OFFICIAL_RELEASE=OFF \
+    -DQSCINTILLA_INCLUDE_DIRS="$SDK/include" -DQSCINTILLA_LIBRARIES_DIRS="$SDK/lib" \
+    -DQSCINTILLA_LIBRARIES=qscintilla2_friction_qt5 \
+    -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
+    -DGIT_COMMIT="${commit:0:8}" -DGIT_BRANCH=ndx/linux -DCUSTOM_BUILD=NDX \
+    -DBUILD_SKIA=OFF -DSKIA_USE_EGL=ON -DSKIA_LIB_PATH="$SDK/lib" \
+    -DSKIA_USE_SYSTEM_LIBS=OFF "$source_dir"
+nice -n 10 cmake --build . --target friction -j "${JOBS:-4}"
+cmake --install . --strip
+file stage/bin/friction | tee architecture.txt
+grep -q 'ELF 64-bit .*x86-64' architecture.txt
+sha256sum stage/bin/friction stage/lib/libfriction*.so* > binaries.sha256
